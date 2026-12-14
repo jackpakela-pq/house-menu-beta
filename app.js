@@ -1339,7 +1339,7 @@ function viewHousehold() {
   main.innerHTML = `<div class="wrap view hh">
     <a class="back" href="${pathTo()}">‹ The menu</a>
     <h1 tabindex="-1">${esc(h.name)}</h1>
-    <p class="intro">${people(S.members.length)} share this menu.</p>
+    <p class="intro">${people(S.members.length)} ${S.members.length === 1 ? 'shares' : 'share'} this menu.</p>
 
     <section class="hh-sec" aria-labelledby="hh-inv">
       <h2 id="hh-inv">Invite people</h2>
