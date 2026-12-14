@@ -13,6 +13,7 @@ const SITE = CFG.siteName || 'The House Menu';
 const TAG = CFG.siteTag == null ? 'Beta' : CFG.siteTag;   // label beside the name in headings, not part of it
 const P = CFG.storagePrefix || 'hmh-';   // keeps saved settings apart from The House Menu's
 const WEEK0 = Number.isInteger(CFG.weekStartsOn) ? CFG.weekStartsOn : 0;
+const BASE = (() => { try { return new URL('.', document.currentScript.src).pathname; } catch { return '/'; } })();   // the site's folder, like /house-menu-beta/
 const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -29,7 +30,7 @@ function brandHtml() {   // the label stays on the same line as the name's last 
 }
 const cleanCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const fmtCode = c => c ? `${c.slice(0, 5)}-${c.slice(5)}` : '';
-const joinUrl = c => `${location.origin}${location.pathname}#/join/${c}`;
+const joinUrl = c => `${location.origin}${BASE}join/${c}`;
 function namesLine(a) {
   if (a.length <= 2) return a.join(' & ');
   if (a.length <= 4) return `${a.slice(0, -1).join(', ')} & ${a[a.length - 1]}`;
@@ -116,7 +117,7 @@ function liveApi() {
     auth: { persistSession: true, autoRefreshToken: true, detectSessionInUrl: true },
   });
   const ok = ({ data, error }) => { if (error) throw error; return data; };
-  const back = () => location.origin + location.pathname;
+  const back = () => location.origin + BASE;   // where links in sign-up and reset emails land
   let uid = null, meta = {};
   const setUser = u => { uid = (u && u.id) || null; meta = (u && u.user_metadata) || {}; };
   async function soleMember(hid) {
@@ -539,15 +540,47 @@ function showDemoBar() {
       `<button type="button" data-act="demo-as" data-id="${esc(m.id)}" aria-pressed="${u === m.id}">${esc(m.name)}</button>`).join('')}<button type="button" data-act="demo-new" aria-pressed="${/^u-new/.test(u)}">New account</button></span>`;
 }
 
-/* ---------- Router ---------- */
+/* ---------- Router ----------
+   Each screen has its own address, like …/week, …/recipe/<id> or …/join/<code>, with no '#'.
+   On GitHub Pages an address with no file behind it gets 404.html, a copy of index.html,
+   so any of them can be opened, refreshed or shared. Links in the older #/ form still work. */
+const WORDS = { r: 'recipe', new: 'add' };   // screen → word in the address, where they differ
+const SCREENS = { recipe: 'r', add: 'new' };
+function pathTo(name = 'menu', id = '') {
+  if (!name || name === 'menu') return BASE;
+  return BASE + (WORDS[name] || name) + (id ? '/' + encodeURIComponent(id) : '');
+}
+function here() {   // the screen the address bar names
+  let p = location.pathname.startsWith(BASE) ? location.pathname.slice(BASE.length) : '';
+  p = p.replace(/^index\.html$/, '').replace(/\/+$/, '');
+  const i = p.indexOf('/'), word = i < 0 ? p : p.slice(0, i);
+  let id = i < 0 ? '' : p.slice(i + 1);
+  try { id = decodeURIComponent(id); } catch { /* keep it as typed */ }
+  return { name: SCREENS[word] || word || 'menu', id };
+}
+function oldLink() {   // #/week → week, for links shared before the addresses changed
+  const m = location.hash.match(/^#\/([^/]*)\/?(.*)$/);
+  if (!m) return false;
+  let id = m[2];
+  try { id = decodeURIComponent(id); } catch { /* keep it as typed */ }
+  history.replaceState(null, '', pathTo(SCREENS[m[1]] || m[1] || 'menu', id) + location.search);
+  return true;
+}
+function tidyUrl() {   // a bare '#' left behind, e.g. once a sign-in link has been read
+  if (!location.hash && /#$/.test(location.href)) history.replaceState(history.state, '', location.pathname + location.search);
+}
+function go(path, opts = {}) {   // show the screen for an address, adding it to the back button's history
+  if (path !== location.pathname || location.hash) {
+    history[opts.replace ? 'replaceState' : 'pushState'](null, '', path);
+    route();
+  } else if (opts.force) route();
+}
 function route(opts = {}) {
-  const h = location.hash;
-  if (/access_token|error_description|type=recovery/.test(h)) return;
+  if (/access_token|error_description|type=recovery/.test(location.hash)) return;
   if (!S.user) return;
   const prev = S.route.name;
   if (prev === 'menu') S.menuY = scrollY;
-  const m = h.match(/^#\/([^/]*)\/?(.*)$/) || [];
-  const name = m[1] || 'menu', arg = m[2] ? decodeURIComponent(m[2]) : '';
+  const { name, id: arg } = here();
   S.route = { name, id: arg };
   if (name === 'join' && arg) viewJoin(arg);
   else if (name === 'welcome' || !S.hid || !S.me) { S.route.name = 'welcome'; viewWelcome(); }
@@ -556,7 +589,7 @@ function route(opts = {}) {
   else if (name === 'new') viewEditor(null);
   else if (name === 'edit' && arg) viewEditor(arg);
   else if (name === 'household') viewHousehold();
-  else { S.route.name = 'menu'; viewMenu(); }
+  else { S.route.name = 'menu'; if (location.pathname !== BASE) history.replaceState(null, '', BASE); viewMenu(); }
   if (opts.keepScroll != null) scrollTo(0, opts.keepScroll);
   else if (S.route.name === 'menu' && prev === 'r') scrollTo(0, S.menuY);
   else scrollTo(0, 0);
@@ -609,7 +642,7 @@ function ratingsCompact(st) {
 function dishHtml(r) {
   const st = stats(r.id);
   const t = fmtMin(r.total_minutes);
-  return `<li class="dish"><a href="#/r/${encodeURIComponent(r.id)}">
+  return `<li class="dish"><a href="${pathTo('r', r.id)}">
     ${thumbHtml(r)}
     <span class="d-body">
       <span class="d-head"><span class="d-title">${esc(r.title)}</span>${t ? `<span class="lead" aria-hidden="true"></span><span class="d-time"><span class="sr">, </span>${esc(t)}</span>` : ''}</span>
@@ -620,8 +653,8 @@ function dishHtml(r) {
 function tonightHtml() {
   const t = iso(today());
   const ps = S.plan.filter(p => p.plan_date === t).map(p => byId(p.recipe_id)).filter(Boolean);
-  if (ps.length) return `<p class="tonight"><span class="it">Tonight</span>${ps.map(r => `<a href="#/r/${encodeURIComponent(r.id)}">${esc(r.title)}</a>`).join('<span aria-hidden="true">&amp;</span>')}</p>`;
-  return `<p class="tonight"><span class="it">Tonight</span><span>Nothing planned.</span> <a href="#/week">Plan the week</a></p>`;
+  if (ps.length) return `<p class="tonight"><span class="it">Tonight</span>${ps.map(r => `<a href="${pathTo('r', r.id)}">${esc(r.title)}</a>`).join('<span aria-hidden="true">&amp;</span>')}</p>`;
+  return `<p class="tonight"><span class="it">Tonight</span><span>Nothing planned.</span> <a href="${pathTo('week')}">Plan the week</a></p>`;
 }
 function viewMenu() {
   setNav('menu');
@@ -637,7 +670,7 @@ function viewMenu() {
       <div class="orn" aria-hidden="true">${I.diamond}</div>
       <p class="mast-date">${esc(longDate(today()))}</p>
       ${tonightHtml()}
-      ${S.members.length < 2 ? '<p class="mast-invite"><a href="#/household">Invite the others</a> to plan dinners together.</p>' : ''}
+      ${S.members.length < 2 ? `<p class="mast-invite"><a href="${pathTo('household')}">Invite the others</a> to plan dinners together.</p>` : ''}
     </header>
     ${S.recipes.length ? `<div class="tools" role="search" aria-label="Find a recipe">
       <div class="tools-row">
@@ -660,7 +693,7 @@ function viewMenu() {
 function renderList() {
   const box = $('#list'); if (!box) return;
   if (!S.recipes.length) {
-    box.innerHTML = `<div class="empty"><h2>The menu is empty</h2><p>Add the first dinner your household loves, from a link or by hand.</p><a class="btn primary" href="#/new">Add a recipe</a></div>`;
+    box.innerHTML = `<div class="empty"><h2>The menu is empty</h2><p>Add the first dinner your household loves, from a link or by hand.</p><a class="btn primary" href="${pathTo('new')}">Add a recipe</a></div>`;
     return;
   }
   const items = filtered();
@@ -688,7 +721,7 @@ function viewRecipe(id) {
   const r = byId(id);
   if (!r) {
     document.title = SITE;
-    main.innerHTML = `<div class="wrap view"><div class="empty"><h1 tabindex="-1" class="it" style="font-size:40px;margin-bottom:10px">Not on the menu</h1><p>That recipe may have been deleted.</p><a class="btn" href="#/">Back to the menu</a></div></div>`;
+    main.innerHTML = `<div class="wrap view"><div class="empty"><h1 tabindex="-1" class="it" style="font-size:40px;margin-bottom:10px">Not on the menu</h1><p>That recipe may have been deleted.</p><a class="btn" href="${pathTo()}">Back to the menu</a></div></div>`;
     return;
   }
   document.title = `${r.title} · ${SITE}`;
@@ -699,7 +732,7 @@ function viewRecipe(id) {
   const nSteps = steps.reduce((a, g) => a + g.items.length, 0);
   const sUrl = safeUrl(r.source_url);
   main.innerHTML = `<article class="wrap view recipe" aria-labelledby="r-title">
-    <a class="back" href="#/">‹ The menu</a>
+    <a class="back" href="${pathTo()}">‹ The menu</a>
     <header class="r-head">
       <div>
         ${r.protein || r.cuisine ? `<p class="r-kicker">${esc([r.protein, r.cuisine].filter(Boolean).join(' · '))}</p>` : ''}
@@ -739,7 +772,7 @@ function viewRecipe(id) {
     </section>
     <footer class="r-foot">
       ${sUrl ? `<a class="src" href="${esc(sUrl)}" target="_blank" rel="noopener noreferrer">Original recipe on ${esc(host(sUrl))}<span class="sr"> (opens in a new tab)</span></a>` : '<span class="src muted">Our own recipe</span>'}
-      <a class="btn" href="#/edit/${encodeURIComponent(r.id)}">Edit recipe</a>
+      <a class="btn" href="${pathTo('edit', r.id)}">Edit recipe</a>
       <button type="button" class="btn danger" data-act="delete-recipe">Delete</button>
     </footer>
   </article>`;
@@ -938,7 +971,7 @@ function daysHtml() {
         ${ps.length ? `<ul class="plans">${ps.map(p => {
           const r = byId(p.recipe_id); if (!r) return '';
           const made = S.cooks.some(c => c.recipe_id === r.id && c.cooked_on === di);
-          return `<li class="plan"><a class="p-title" href="#/r/${encodeURIComponent(r.id)}">${esc(r.title)}</a><span class="lead" aria-hidden="true"></span>
+          return `<li class="plan"><a class="p-title" href="${pathTo('r', r.id)}">${esc(r.title)}</a><span class="lead" aria-hidden="true"></span>
             ${made ? `<span class="made">${I.check}Made</span>` : di <= t ? `<button type="button" class="btn small" id="pm-${esc(p.id)}" data-act="plan-made" data-id="${esc(p.id)}">Mark made<span class="sr"> on ${dayName(d)}</span></button>` : ''}
             <button type="button" class="btn quiet small" id="pr-${esc(p.id)}" data-act="plan-remove" data-id="${esc(p.id)}" aria-label="Remove ${esc(r.title)} from ${dayName(d)}">Remove</button></li>`;
         }).join('')}</ul>` : ''}
@@ -1001,7 +1034,7 @@ function viewEditor(id) {
   const cuisines = uniq([...CUISINES, ...S.recipes.map(x => x.cuisine).filter(Boolean)]).sort();
   const proteins = uniq([...PROTEINS, ...S.recipes.map(x => x.protein).filter(Boolean)]).sort(byCourse);
   main.innerHTML = `<div class="wrap view"><form class="ed" id="ed" novalidate>
-    <a class="back" href="${r ? `#/r/${encodeURIComponent(r.id)}` : '#/'}">‹ ${r ? 'Back to the recipe' : 'The menu'}</a>
+    <a class="back" href="${r ? pathTo('r', r.id) : pathTo()}">‹ ${r ? 'Back to the recipe' : 'The menu'}</a>
     <h1 tabindex="-1">${r ? 'Edit recipe' : 'Add a recipe'}</h1>
     <p class="intro">${r ? 'Changes show up for everyone in the household as soon as you save.' : 'Paste a link to fill this in from the recipe’s page, or type it in yourself.'}</p>
     <section class="importer" aria-labelledby="imp-h">
@@ -1051,7 +1084,7 @@ function viewEditor(id) {
     <p class="err" id="ed-err" role="alert" hidden></p>
     <div class="ed-acts">
       <button type="submit" class="btn primary" id="ed-save">Save recipe</button>
-      <a class="btn quiet" href="${r ? `#/r/${encodeURIComponent(r.id)}` : '#/'}">Cancel</a>
+      <a class="btn quiet" href="${r ? pathTo('r', r.id) : pathTo()}">Cancel</a>
       <span class="spacer"></span>
       ${r ? '<button type="button" class="btn danger" data-act="delete-recipe">Delete recipe</button>' : ''}
     </div>
@@ -1122,7 +1155,7 @@ async function saveEditor() {
     S.recipes = S.recipes.filter(x => x.id !== saved.id).concat(saved);
     await loadPhotos();
     toast(old ? 'Recipe saved' : `${saved.title} is on the menu`);
-    location.hash = `#/r/${encodeURIComponent(saved.id)}`;
+    go(pathTo('r', saved.id), { replace: true });   // Back then skips the finished form
   } catch (e) {
     if (uploaded) API.removePhoto(uploaded).catch(() => {});
     err.textContent = `Couldn’t save the recipe: ${String(e.message || e).replace(/\.$/, '')}. Please try again.`;
@@ -1152,7 +1185,7 @@ async function deleteRecipe(id) {
       if (r.photo_path) API.removePhoto(r.photo_path).catch(() => {});
       S.recipes = S.recipes.filter(x => x.id !== id);
       for (const k of ['ratings', 'cooks', 'notes', 'plan']) S[k] = S[k].filter(x => x.recipe_id !== id);
-      location.hash = '#/';
+      go(pathTo(), { replace: true });
       toast(`${r.title} was deleted`);
     } catch (e) { fail(e, "That didn't delete"); }
   });
@@ -1241,7 +1274,7 @@ function viewWelcome() {
   const nm = (S.me && S.me.name) || API.userName() || '';
   const first = !S.households.length;
   main.innerHTML = `<div class="wrap view welcome">
-    ${first ? '' : '<a class="back" href="#/household">‹ Your household</a>'}
+    ${first ? '' : `<a class="back" href="${pathTo('household')}">‹ Your household</a>`}
     <header class="w-head">
       <h1 tabindex="-1">${first ? 'Set up your household' : 'Start or join another household'}</h1>
       <p class="intro">${first
@@ -1284,7 +1317,7 @@ async function viewJoin(code) {
     pending.clear();
     box.innerHTML = `<h1 tabindex="-1">That invite isn’t valid</h1>
       <p class="muted">${esc(err || 'It may have expired, been used up, or been replaced with a new link. Ask for a fresh one.')}</p>
-      <div class="acts"><a class="btn" href="#/">${S.hid ? 'Back to the menu' : 'Start your own household'}</a></div>`;
+      <div class="acts"><a class="btn" href="${pathTo()}">${S.hid ? 'Back to the menu' : 'Start your own household'}</a></div>`;
   } else {
     box.innerHTML = `<p class="kicker">${info.invited_by ? `${esc(info.invited_by)} invited you to` : 'You’re invited to'}</p>
       <h1 tabindex="-1">${esc(info.household)}</h1>
@@ -1304,7 +1337,7 @@ function viewHousehold() {
   const h = S.household;
   document.title = `${h.name} · ${SITE}`;
   main.innerHTML = `<div class="wrap view hh">
-    <a class="back" href="#/">‹ The menu</a>
+    <a class="back" href="${pathTo()}">‹ The menu</a>
     <h1 tabindex="-1">${esc(h.name)}</h1>
     <p class="intro">${people(S.members.length)} share this menu.</p>
 
@@ -1339,7 +1372,7 @@ function viewHousehold() {
         ? `<span class="cur">${esc(x.name)} <span class="tag">Open now</span></span>`
         : `<button type="button" data-act="switch-hh" data-id="${esc(x.id)}">${esc(x.name)}<span class="sr">: switch to it</span></button>`}</li>`).join('')}</ul>
       <div class="acts">
-        ${S.households.length < 5 ? '<a class="btn" href="#/welcome">Start or join another household</a>' : ''}
+        ${S.households.length < 5 ? `<a class="btn" href="${pathTo('welcome')}">Start or join another household</a>` : ''}
         <button type="button" class="btn danger" id="b-leave" data-act="leave-hh">Leave ${esc(h.name)}</button>
       </div>
     </section>
@@ -1428,7 +1461,7 @@ function leaveDialog() {
       await API.leaveHousehold(S.hid);
       await reloadHouseholds();
       const next = S.households[0];
-      await useHousehold(next ? next.id : null, { go: next ? '#/' : '#/welcome' });
+      await useHousehold(next ? next.id : null, { go: next ? pathTo() : pathTo('welcome') });
       toast(`You left ${h.name}`);
     } catch (e) { fail(e, 'That didn’t work'); }
   });
@@ -1471,7 +1504,7 @@ const HFORMS = {
     try {
       const hid = await API.createHousehold(name, me);
       await reloadHouseholds();
-      await useHousehold(hid, { go: '#/household' });
+      await useHousehold(hid, { go: pathTo('household') });
       toast(`${name} is ready. Invite the others here.`);
     } catch (err) { $('#hc-err').textContent = friendlyAuth(err); $('#hc-err').hidden = false; go.disabled = false; }
   },
@@ -1531,7 +1564,7 @@ async function joinWith(code, me) {
   pending.clear();
   await reloadHouseholds();
   const h = S.households.find(x => x.id === hid);
-  await useHousehold(hid, { go: '#/' });
+  await useHousehold(hid, { go: pathTo() });
   toast(`Welcome to ${h ? h.name : 'the household'}`);
 }
 
@@ -1545,15 +1578,15 @@ const ACTS = {
   backup: () => { closeDialog(); backup(); },
   'demo-as': async el => { API.setUser(el.dataset.id); await afterSignIn(); showDemoBar(); },
   'demo-new': async () => { API.newUser(); await afterSignIn(); showDemoBar(); },
-  'go-household': () => { closeDialog(); location.hash = '#/household'; },
-  'switch-hh': async el => { closeDialog(); const h = S.households.find(x => x.id === el.dataset.id); if (!h) return; await useHousehold(h.id, { go: '#/' }); toast(`Switched to ${h.name}`); },
+  'go-household': () => { closeDialog(); go(pathTo('household')); },
+  'switch-hh': async el => { closeDialog(); const h = S.households.find(x => x.id === el.dataset.id); if (!h) return; await useHousehold(h.id, { go: pathTo() }); toast(`Switched to ${h.name}`); },
   'copy-invite': () => copyInvite(),
   'share-invite': () => shareInvite(),
   'new-invite': () => confirmDialog('Make a new invite link?', 'The current link and code will stop working. Anyone who already joined stays in the household.', 'Make a new link', () => refreshInvite(true)),
   'remove-member': el => removeMemberDialog(el.dataset.id),
   'leave-hh': () => leaveDialog(),
   'delete-account': () => { closeDialog(); deleteAccountDialog(); },
-  'join-cancel': () => { pending.clear(); location.hash = '#/'; },
+  'join-cancel': () => { pending.clear(); go(pathTo()); },
   'pw-toggle': el => { const inp = document.getElementById(el.getAttribute('aria-controls')); const show = inp.type === 'password'; inp.type = show ? 'text' : 'password'; el.textContent = show ? 'Hide' : 'Show'; el.setAttribute('aria-pressed', String(show)); },
   'login-mode': el => viewLogin(el.dataset.m),
   chip: el => { S.view.protein = el.dataset.v; saveView(); $$('.chip').forEach(c => c.setAttribute('aria-pressed', String(c === el))); renderList(); },
@@ -1701,12 +1734,28 @@ document.addEventListener('submit', async e => {
   if (f.id === 'f-newpw') {
     const pw = $('#np-pw').value, er = $('#np-err');
     if (pw.length < 8) { er.textContent = 'Use at least 8 characters.'; er.hidden = false; $('#np-pw').focus(); return; }
-    try { await API.setPassword(pw); history.replaceState(null, '', location.pathname + '#/'); S.recovery = false; toast('Password saved'); await afterSignIn(); }
+    try { await API.setPassword(pw); history.replaceState(null, '', BASE); S.recovery = false; toast('Password saved'); await afterSignIn(); }
     catch (err) { er.textContent = friendlyAuth(err); er.hidden = false; }
   }
 });
 
-window.addEventListener('hashchange', () => route());
+window.addEventListener('popstate', () => route());
+window.addEventListener('hashchange', () => { tidyUrl(); if (oldLink()) route(); });
+document.addEventListener('click', e => {   // links within the app change screens without reloading the page
+  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return;
+  const a = e.target.closest('a[href]');
+  if (!a || (a.target && a.target !== '_self') || a.hasAttribute('download')) return;
+  const raw = a.getAttribute('href');
+  if (raw.charAt(0) === '#') {   // "Skip to content": move focus and leave the address alone
+    const el = document.getElementById(raw.slice(1));
+    if (el) { e.preventDefault(); el.focus(); }
+    return;
+  }
+  const u = new URL(a.href, location.href);
+  if (u.origin !== location.origin || !u.pathname.startsWith(BASE) || /\.[a-z0-9]+$/i.test(u.pathname)) return;
+  e.preventDefault();
+  go(u.pathname);
+});
 document.addEventListener('visibilitychange', async () => {
   if (document.visibilityState !== 'visible' || !S.user || !S.hid || API.demo) return;
   if (Date.now() - S.loadedAt < 30000) return;
@@ -1724,9 +1773,10 @@ async function afterSignIn() {
   S.user = API.userId();
   try { S.households = await API.households(); }
   catch (e) { viewLogin('in', `Couldn’t load your households: ${friendlyAuth(e)}`); return; }
-  if (/access_token|type=recovery|type=signup/.test(location.hash)) history.replaceState(null, '', location.pathname + '#/');
+  if (/access_token|type=recovery|type=signup/.test(location.hash)) history.replaceState(null, '', BASE);
+  tidyUrl();
   const inv = pending.get();
-  if (inv && !/^#\/join\//.test(location.hash)) history.replaceState(null, '', `${location.pathname}#/join/${inv.code}`);
+  if (inv && here().name !== 'join') history.replaceState(null, '', pathTo('join', inv.code));
   const saved = store.get(P + 'household', null);
   const h = S.households.find(x => x.id === saved) || S.households[0];
   await useHousehold(h ? h.id : null);
@@ -1744,10 +1794,14 @@ async function useHousehold(hid, opts = {}) {
   showShell();
   if (API.demo) showDemoBar();
   S.route = { name: '' };
-  if (opts.go && location.hash !== opts.go) location.hash = opts.go;   // the hashchange routes
+  if (opts.go) go(opts.go, { force: true });
   else route();
 }
 async function start() {
+  try { history.scrollRestoration = 'manual'; } catch { /* the app sets the scroll itself */ }
+  $$('a[data-to]').forEach(a => { a.href = pathTo(a.dataset.to); });   // the header's links, whatever the address
+  $$('link[href]').forEach(l => l.setAttribute('href', l.href));   // tab icon and manifest keep pointing at the site's folder after the address changes
+  oldLink();
   if (!LIVE) {
     API = demoApi();
     await afterSignIn();
@@ -1755,8 +1809,9 @@ async function start() {
   }
   API = liveApi();
   if (RECOVERY) S.recovery = true;
-  const jm = location.hash.match(/^#\/join\/([A-Za-z0-9-]+)/);
-  if (jm) pending.set(jm[1]);
+  const at = here();
+  if (at.name === 'join' && /^[A-Za-z0-9-]+$/.test(at.id)) pending.set(at.id);
+  const linkErr = /error_description=/.test(location.hash) ? new URLSearchParams(location.hash.slice(1)) : null;
   API.onAuth(ev => {
     if (ev === 'PASSWORD_RECOVERY') { S.recovery = true; viewLogin('newpw'); }
     else if (ev === 'SIGNED_OUT') {
@@ -1766,7 +1821,13 @@ async function start() {
   });
   const s = await API.session().catch(() => null);
   if (S.recovery) { viewLogin('newpw'); return; }
-  if (!s) { viewLogin(pending.get() ? 'up' : 'in'); return; }
+  if (linkErr) history.replaceState(null, '', location.pathname + location.search);   // an expired or used email link
+  tidyUrl();
+  if (!s) {
+    const why = linkErr && linkErr.get('error_code') === 'otp_expired' ? 'That email link has expired or was already used. Sign in, or reset your password to get a new link.'
+      : linkErr ? 'That email link didn’t work. Sign in, or reset your password to get a new link.' : '';
+    viewLogin(pending.get() && !why ? 'up' : 'in', why); return;
+  }
   await afterSignIn();
 }
 

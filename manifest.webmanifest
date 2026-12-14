@@ -2,7 +2,7 @@
   "id": "./?app=house-menu-beta",
   "name": "The House Menu",
   "short_name": "House Menu",
-  "start_url": "./#/",
+  "start_url": "./",
   "scope": "./",
   "display": "standalone",
   "background_color": "#fbfaf7",
