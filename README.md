@@ -1,4 +1,4 @@
-# House Menu Beta
+# The House Menu (Beta)
 
 The households edition of The House Menu: people sign up, start a household, invite others with a link or code, and share one dinner menu, with ratings, notes, cooking history and a weekly plan.
 

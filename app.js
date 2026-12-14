@@ -1,4 +1,4 @@
-/* House Menu Beta (households edition) — app.
+/* The House Menu, households edition (shown with a "Beta" label) — app.
    A separate copy of The House Menu where anyone can sign up, start a household and invite others.
    Plain JavaScript, no build step. Data lives in this edition's own Supabase project when config.js
    is filled in; otherwise the page runs as a preview with sample data held in memory. */
@@ -9,7 +9,8 @@
 const CFG = window.RECIPE_CONFIG || {};
 const LIVE = !!(window.supabase && CFG.supabaseUrl && CFG.supabaseKey && !/YOUR-/.test(CFG.supabaseUrl + CFG.supabaseKey));
 const RECOVERY = /type=recovery/.test(location.hash);
-const SITE = CFG.siteName || 'House Menu Beta';
+const SITE = CFG.siteName || 'The House Menu';
+const TAG = CFG.siteTag == null ? 'Beta' : CFG.siteTag;   // label beside the name in headings, not part of it
 const P = CFG.storagePrefix || 'hmh-';   // keeps saved settings apart from The House Menu's
 const WEEK0 = Number.isInteger(CFG.weekStartsOn) ? CFG.weekStartsOn : 0;
 const $ = (s, el = document) => el.querySelector(s);
@@ -21,6 +22,11 @@ const initial = t => (String(t || '').trim().match(/[A-Za-z0-9]/) || ['·'])[0].
 const people = n => n === 1 ? '1 person' : `${n} people`;
 const plural = (n, w) => `${n} ${w}${n === 1 ? '' : /(sh|ch|s|x)$/.test(w) ? 'es' : 's'}`;
 const main = $('#main');
+function brandHtml() {   // the label stays on the same line as the name's last word
+  if (!TAG) return esc(SITE);
+  const i = SITE.lastIndexOf(' ');
+  return `${esc(SITE.slice(0, i + 1))}<span class="nb">${esc(SITE.slice(i + 1))} <span class="beta">${esc(TAG)}</span></span>`;
+}
 const cleanCode = c => String(c || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
 const fmtCode = c => c ? `${c.slice(0, 5)}-${c.slice(5)}` : '';
 const joinUrl = c => `${location.origin}${location.pathname}#/join/${c}`;
@@ -517,7 +523,7 @@ function showShell() {
   $('#top').hidden = false;
   document.body.classList.add('app');
   document.body.classList.toggle('no-hh', !S.hid);
-  $('#brand').textContent = SITE;
+  $('#brand').innerHTML = brandHtml();
   const nm = (S.me && S.me.name) || API.userName() || '';
   $('#acct-i').dataset.i = initial(nm);   // drawn by CSS so it isn't read as part of the button's name
   $('#acct-n').textContent = nm || 'Account';
@@ -1201,7 +1207,7 @@ function viewLogin(mode = 'in', msg = '', note = '') {
   };
   main.innerHTML = `<div class="login"><div class="login-card">
     <div class="orn" aria-hidden="true">${I.diamond}</div>
-    <h1 tabindex="-1">${esc(SITE)}</h1>
+    <h1 tabindex="-1">${brandHtml()}</h1>
     <p class="it muted tagline">Dinner plans for your household</p>
     ${note ? `<p class="note" role="status">${esc(note)}</p>` : ''}
     ${inv ? `<p class="invite-note" id="inv-note">You’ve been invited to join a household. ${mode === 'up' ? 'Create an account' : 'Sign in'} to accept.</p>` : ''}

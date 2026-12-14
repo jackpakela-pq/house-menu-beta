@@ -437,3 +437,13 @@ h1[tabindex="-1"]:focus{outline:none}
 
 .acct-i::before{content:attr(data-i)}
 @media (max-width:760px){.acct-n{display:inline;position:absolute!important;width:1px;height:1px;overflow:hidden;clip:rect(0 0 0 0);white-space:nowrap}}
+
+/* "Beta" label beside the app's name: part of the heading, not part of the name */
+.beta{display:inline-block;font-family:var(--sans);font-size:11px;font-weight:600;line-height:1;letter-spacing:.08em;
+  text-transform:uppercase;color:#fff;background:#8b1e2d;border-radius:3px;padding:4px 6px 3px;margin-left:6px;
+  vertical-align:middle;position:relative;top:-.12em;white-space:nowrap}
+@media (prefers-color-scheme:dark){.beta{background:#b3263a}}
+.nb{white-space:nowrap}
+.login-card h1{font-size:clamp(34px,9.2vw,50px)}
+.login-card h1 .beta{font-size:13px;padding:6px 8px 5px;margin-left:8px;top:-.32em}
+.boot-t .beta{font-size:12px;top:-.25em}

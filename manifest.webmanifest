@@ -1,7 +1,7 @@
 {
   "id": "./?app=house-menu-beta",
-  "name": "House Menu Beta",
-  "short_name": "Menu Beta",
+  "name": "The House Menu",
+  "short_name": "House Menu",
   "start_url": "./#/",
   "scope": "./",
   "display": "standalone",
